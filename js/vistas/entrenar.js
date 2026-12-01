@@ -1,7 +1,7 @@
-import { kv } from '../db.js';
 import {
   state, semanaActual, proximoDia, diasCompletadosSemana, registroAnterior, imagenDe, guardarImagen,
-  explicarIntensidad, notasTecnicas, guardarSesion,
+  explicarIntensidad, notasTecnicas, guardarSesion, guardarBorrador, guardarBorradorSync, leerBorrador,
+  borrarBorrador, borradorConDatos, aplicarCargasSugeridas, normalizarKg, kgEsNumero,
 } from '../data.js';
 import { $, esc, toast, abrirHoja, cerrarHoja, fmtFecha, fmtNum, aNum, elegirArchivo, reducirImagen, mostrarFrase } from '../ui.js';
 import { iniciarDescanso, detenerDescanso } from '../timer.js';
@@ -13,14 +13,23 @@ async function mantenerPantalla() {
 }
 function alVolverVisible() { if (document.visibilityState === 'visible' && location.hash.startsWith('#/entrenar')) mantenerPantalla(); }
 
+// Sesión visible en pantalla: se guarda de forma síncrona si la app pasa a segundo plano.
+let borradorActivo = null;
+function guardarAlOcultar() { if (document.visibilityState === 'hidden') guardarBorradorSync(borradorActivo); }
+function guardarAlSalir() { guardarBorradorSync(borradorActivo); }
+
 export function salirEntrenar() {
+  if (borradorActivo) guardarBorrador(borradorActivo);
+  borradorActivo = null;
   wakeLock?.release?.().catch(() => {});
   wakeLock = null;
   document.removeEventListener('visibilitychange', alVolverVisible);
+  document.removeEventListener('visibilitychange', guardarAlOcultar);
+  window.removeEventListener('pagehide', guardarAlSalir);
 }
 
 function nuevoBorrador(sem, d) {
-  return {
+  const b = {
     semana: sem.nombre,
     dia: d.numero,
     diaNombre: d.nombre,
@@ -32,7 +41,11 @@ function nuevoBorrador(sem, d) {
       nota: '',
     })),
   };
+  aplicarCargasSugeridas(b);
+  return b;
 }
+
+const textoKg = (k) => (kgEsNumero(k) ? fmtNum(k) : String(k ?? ''));
 
 const colorDe = (hex) => (hex ? '#' + hex : 'var(--borde)');
 
@@ -40,27 +53,35 @@ export async function vistaEntrenar(el, params) {
   const sem = semanaActual();
   if (!sem) { el.innerHTML = '<p class="vacio">Primero importa tu rutina en Ajustes.</p>'; return; }
 
-  let b = await kv.get('borrador');
+  let b = await leerBorrador();
   const pedido = params.dia ? Number(params.dia) : null;
+  const conDatos = borradorConDatos(b);
+  // Nunca se descarta en silencio una sesión con datos registrados.
   if (b && pedido && (pedido !== b.dia || b.semana !== sem.nombre)) {
-    if (b.inicio && !confirm(`Tienes una sesión de ${b.diaNombre} en curso. ¿Descartarla y empezar otra?`)) {
+    if (conDatos && !confirm(`Tienes una sesión de ${b.diaNombre} (${b.semana}) con datos registrados. ¿Descartarla y empezar otra?`)) {
       location.hash = '#/entrenar';
       return;
     }
     b = null;
+  } else if (b && !pedido && !conDatos && b.semana !== sem.nombre) {
+    b = null; // sesión vacía de una semana anterior: se reemplaza por la semana activa
   }
   if (!b) {
     const num = pedido ?? proximoDia();
     const d = sem.dias.find((x) => x.numero === num) || sem.dias[0];
     b = nuevoBorrador(sem, d);
-    await kv.set('borrador', b);
+  } else {
+    aplicarCargasSugeridas(b); // sesiones abiertas antes de esta versión
   }
+  await guardarBorrador(b);
 
+  borradorActivo = b;
   mantenerPantalla();
   document.addEventListener('visibilitychange', alVolverVisible);
+  document.addEventListener('visibilitychange', guardarAlOcultar);
+  window.addEventListener('pagehide', guardarAlSalir);
 
-  let guardarT;
-  const guardar = () => { clearTimeout(guardarT); guardarT = setTimeout(() => kv.set('borrador', b), 250); };
+  const guardar = () => guardarBorrador(b);
   const hechos = diasCompletadosSemana(sem);
   const previos = b.ejercicios.map((e) => registroAnterior(e.nombre));
 
@@ -108,7 +129,7 @@ export async function vistaEntrenar(el, params) {
     <article class="tarjeta ejercicio" style="--c:${colorDe(e.color)}">
       <div class="ej-cab">
         ${img
-          ? `<button class="ej-img" data-zoom="${i}" aria-label="Ver imagen"><img src="${img}" alt="" loading="lazy"></button>`
+          ? `<button class="ej-img" data-zoom="${i}" aria-label="Ver imagen"><img src="${esc(img)}" alt="" loading="lazy"></button>`
           : `<button class="ej-img sin" data-addimg="${i}" aria-label="Agregar imagen">＋<small>foto</small></button>`}
         <div class="ej-titulo">
           <h3>${etiqueta ? `<span class="etq">${etiqueta}</span> ` : ''}${esc(e.nombre)}</h3>
@@ -117,13 +138,13 @@ export async function vistaEntrenar(el, params) {
             <span class="chip">${esc(e.reps)} reps</span>
             <button class="chip chip-info" data-info="${i}">${esc(e.intensidad)} ⓘ</button>
             <span class="chip">⏱ ${esc(e.descanso)}</span>
-            ${e.carga ? `<span class="chip chip-carga">🎯 ${esc(e.carga)} kg</span>` : ''}
+            ${e.carga ? `<span class="chip chip-carga">🎯 ${esc(e.carga)}${/^[\d.,\s/-]+$/.test(e.carga) ? ' kg' : ''}</span>` : ''}
           </div>
         </div>
       </div>
       ${tecnicas.map((t) => `<p class="nota-tec">${esc(t)}</p>`).join('')}
-      ${prev ? `<p class="anterior">Última vez (${fmtFecha(prev.fecha, { day: 'numeric', month: 'short' })}): ${prev.registros.filter((r) => r.hecho).map((r) => `${fmtNum(r.kg) || '–'}×${r.reps || '–'}`).join(' · ')}</p>` : ''}
-      <div class="series">
+      ${prev ? `<p class="anterior">Última vez (${fmtFecha(prev.fecha, { day: 'numeric', month: 'short' })}): ${prev.registros.filter((r) => r.hecho).map((r) => `${esc(textoKg(r.kg)) || '–'}×${esc(r.reps) || '–'}`).join(' · ')}</p>` : ''}
+      <div class="series${e.registros.some((r) => r.kg !== '' && r.kg != null && !kgEsNumero(r.kg)) || (e.carga && !/^[\d.,\s/-]+$/.test(e.carga)) ? ' kg-texto' : ''}">
         <div class="serie serie-cab"><span>Serie</span><span>Objetivo</span><span>Kg</span><span>Reps</span><span>RPE</span><span></span></div>
         ${e.registros.map((r, j) => filaSerie(e, i, r, j, prev)).join('')}
       </div>
@@ -140,7 +161,7 @@ export async function vistaEntrenar(el, params) {
       <div class="serie ${r.hecho ? 'hecha' : ''} ${grabar ? 'grabar' : ''}" data-e="${i}" data-s="${j}">
         <span class="s-num">${grabar ? '<span class="rec" title="Grabar esta serie">🎥</span>' : ''}S${j + 1}</span>
         <span class="s-obj">${esc(e.reps)}<small>${esc(objCorto)}</small></span>
-        <input class="s-in" data-f="kg" inputmode="decimal" enterkeyhint="next" aria-label="Kilos serie ${j + 1}" placeholder="${esc(prevKg ? fmtNum(prevKg) : e.carga || 'kg')}" value="${esc(fmtNum(r.kg))}">
+        <input class="s-in${r.kgSugerido && !r.hecho ? ' sugerido' : ''}" data-f="kg" inputmode="${e.carga && !/^[\d.,\s/-]+$/.test(e.carga) ? 'text' : 'decimal'}" enterkeyhint="next" aria-label="Kilos serie ${j + 1}${r.kgSugerido ? ' (carga sugerida)' : ''}" placeholder="${esc(prevKg !== '' && prevKg != null ? textoKg(prevKg) : 'kg')}" value="${esc(textoKg(r.kg))}">
         <input class="s-in" data-f="reps" inputmode="numeric" enterkeyhint="next" aria-label="Repeticiones serie ${j + 1}" placeholder="${esc(e.reps)}" value="${esc(r.reps)}">
         <input class="s-in" data-f="rpe" inputmode="decimal" enterkeyhint="done" aria-label="RPE o RIR serie ${j + 1}" placeholder="${esc(obj.startsWith('@') ? obj.slice(1) : 'RIR')}" value="${esc(r.rpe)}">
         <button class="s-check" aria-label="Marcar serie ${j + 1} como hecha" aria-pressed="${r.hecho}">✓</button>
@@ -170,9 +191,17 @@ export async function vistaEntrenar(el, params) {
     if (!inp) return;
     const fila = inp.closest('.serie');
     const r = b.ejercicios[+fila.dataset.e].registros[+fila.dataset.s];
-    r[inp.dataset.f] = inp.dataset.f === 'kg' ? (aNum(inp.value) ?? inp.value) : inp.value.trim();
+    if (inp.dataset.f === 'kg') {
+      r.kg = normalizarKg(inp.value);
+      r.kgSugerido = false;
+      inp.classList.remove('sugerido');
+    } else {
+      r[inp.dataset.f] = inp.value.trim();
+    }
     guardar();
   };
+  // Respaldo extra: al salir de un campo (iOS a veces no emite "input" con el autocompletado)
+  el.onchange = el.oninput;
 
   el.onclick = async (ev) => {
     const t = ev.target;
@@ -186,8 +215,8 @@ export async function vistaEntrenar(el, params) {
       if (r.hecho) {
         // Completar con lo sugerido si quedó vacío
         if (r.kg === '' || r.kg == null) {
-          const ph = aNum(fila.querySelector('[data-f="kg"]').placeholder);
-          if (ph != null) r.kg = ph;
+          const ph = normalizarKg(fila.querySelector('[data-f="kg"]').placeholder);
+          if (ph !== '' && ph !== 'kg') r.kg = ph;
         }
         if (!r.reps && /^\d+$/.test(e.reps)) r.reps = e.reps;
         if (!b.inicio) b.inicio = new Date().toISOString();
@@ -201,7 +230,7 @@ export async function vistaEntrenar(el, params) {
         else if (e.biserie && !esUltimoDeRonda) { detenerDescanso(); toast(`Sin descanso → ${b.ejercicios[sig.i].nombre}`); }
         else iniciarDescanso(e.descansoSeg, txtSig);
       }
-      await kv.set('borrador', b);
+      await guardar();
       const y = window.scrollY;
       pintar();
       window.scrollTo(0, y);
@@ -219,7 +248,7 @@ export async function vistaEntrenar(el, params) {
     const zoom = t.closest('[data-zoom]');
     if (zoom) {
       const e = b.ejercicios[+zoom.dataset.zoom];
-      abrirHoja(`<img class="img-grande" src="${imagenDe(e.nombre)}" alt="${esc(e.nombre)}">
+      abrirHoja(`<img class="img-grande" src="${esc(imagenDe(e.nombre))}" alt="${esc(e.nombre)}">
         <button class="btn btn-sec btn-bloque" data-cambiarimg>Cambiar imagen</button>`, {
         titulo: e.nombre,
         alAbrir: (c) => { $('[data-cambiarimg]', c).onclick = () => cambiarImagen(e.nombre); },
@@ -232,12 +261,13 @@ export async function vistaEntrenar(el, params) {
     if (nota) {
       const e = b.ejercicios[+nota.dataset.nota];
       const v = prompt(`Nota para "${e.nombre}"`, e.nota || '');
-      if (v !== null) { e.nota = v.trim(); await kv.set('borrador', b); pintar(); }
+      if (v !== null) { e.nota = v.trim(); await guardar(); pintar(); }
       return;
     }
     if (t.closest('#descartar')) {
       if (confirm('¿Descartar esta sesión? Se perderá lo registrado.')) {
-        await kv.del('borrador');
+        borradorActivo = null;
+        await borrarBorrador();
         detenerDescanso();
         location.hash = '#/hoy';
       }
@@ -287,7 +317,8 @@ export async function vistaEntrenar(el, params) {
             ejercicios: b.ejercicios.map(({ nombre, series, reps, intensidad, grabar, registros, nota }) => ({ nombre, series, reps, intensidad, grabar, registros, nota })),
           };
           await guardarSesion(sesion);
-          await kv.del('borrador');
+          borradorActivo = null;
+          await borrarBorrador();
           detenerDescanso();
           cerrarHoja();
           location.hash = `#/historial/${sesion.id}`;

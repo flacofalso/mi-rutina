@@ -35,20 +35,26 @@ export function vistaHistorial(el, params) {
   if (s) s.onchange = () => { location.hash = s.value ? `#/historial/ej/${encodeURIComponent(s.value)}` : '#/historial'; };
 }
 
+const kgCorto = (k) => (typeof k === 'number' ? fmtNum(k) : String(k ?? ''));
+
 function tablaProgreso(nombre) {
   const filas = [];
   for (const s of state.sesiones) {
     const e = s.ejercicios.find((x) => norm(x.nombre) === norm(nombre));
     const hechas = e?.registros.filter((r) => r.hecho && r.kg !== '' && r.kg != null);
     if (!hechas?.length) continue;
-    const mejor = hechas.reduce((a, r) => (Number(r.kg) > Number(a.kg) || (Number(r.kg) === Number(a.kg) && Number(r.reps) > Number(a.reps)) ? r : a));
-    const vol = hechas.reduce((a, r) => a + Number(r.kg) * (Number(r.reps) || 0), 0);
-    filas.push({ fecha: s.fecha, mejor, vol, series: hechas.map((r) => `${fmtNum(r.kg)}×${r.reps || '–'}`).join(' · ') });
+    // Solo los kilos numéricos cuentan para la mejor serie y el volumen ("18 + 2 placas" se muestra tal cual)
+    const numericas = hechas.filter((r) => typeof r.kg === 'number');
+    const mejor = numericas.length
+      ? numericas.reduce((a, r) => (r.kg > a.kg || (r.kg === a.kg && Number(r.reps) > Number(a.reps)) ? r : a))
+      : hechas[0];
+    const vol = numericas.reduce((a, r) => a + r.kg * (Number(r.reps) || 0), 0);
+    filas.push({ fecha: s.fecha, mejor, vol, series: hechas.map((r) => `${kgCorto(r.kg)}×${r.reps || '–'}`).join(' · ') });
   }
   if (!filas.length) return '<p class="vacio">Sin registros con kilos para este ejercicio.</p>';
   return `<table class="tabla">
     <thead><tr><th>Fecha</th><th>Mejor serie</th><th>Volumen</th></tr></thead>
-    <tbody>${filas.map((f) => `<tr><td>${esc(fmtFecha(f.fecha, { day: 'numeric', month: 'short' }))}</td><td><b>${fmtNum(f.mejor.kg)} kg × ${esc(f.mejor.reps || '–')}</b><small>${esc(f.series)}</small></td><td>${Math.round(f.vol).toLocaleString('es-CL')} kg</td></tr>`).join('')}</tbody>
+    <tbody>${filas.map((f) => `<tr><td>${esc(fmtFecha(f.fecha, { day: 'numeric', month: 'short' }))}</td><td><b>${esc(kgCorto(f.mejor.kg))}${typeof f.mejor.kg === 'number' ? ' kg' : ''} × ${esc(f.mejor.reps || '–')}</b><small>${esc(f.series)}</small></td><td>${f.vol ? Math.round(f.vol).toLocaleString('es-CL') + ' kg' : '–'}</td></tr>`).join('')}</tbody>
   </table>`;
 }
 

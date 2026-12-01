@@ -34,15 +34,24 @@ function pintar() {
   const pasado = transcurrido > maxS;
   el.className = 'timer' + (listo ? ' listo' : '') + (pasado ? ' pasado' : '');
   const pct = Math.min(100, (transcurrido / minS) * 100);
+  // La estructura se crea una sola vez (en iniciarDescanso); aquí solo se actualizan textos,
+  // para que un toque en los botones nunca caiga sobre un elemento recién reemplazado.
+  $('.timer-barra', el).style.width = pct + '%';
+  $('.timer-tiempo', el).textContent = listo ? '+' + mmss(-restante) : mmss(restante);
+  $('.timer-estado', el).textContent = listo ? (pasado ? 'Superaste el descanso máximo' : '¡Listo! Siguiente serie') : `Descanso · ${rango()}`;
+  $('[data-t="fin"]', el).textContent = listo ? 'Cerrar' : 'Saltar';
+}
+
+function estructura(el) {
   el.innerHTML = `
-    <div class="timer-barra" style="width:${pct}%"></div>
+    <div class="timer-barra"></div>
     <div class="timer-info">
-      <span class="timer-tiempo">${listo ? '+' + mmss(-restante) : mmss(restante)}</span>
-      <span class="timer-texto">${listo ? (pasado ? 'Superaste el descanso máximo' : '¡Listo! Siguiente serie') : `Descanso · ${esc(rango())}`}${siguiente ? `<br><small>${esc(siguiente)}</small>` : ''}</span>
+      <span class="timer-tiempo"></span>
+      <span class="timer-texto"><span class="timer-estado"></span>${siguiente ? `<br><small>${esc(siguiente)}</small>` : ''}</span>
     </div>
     <div class="timer-acciones">
       <button class="btn-chico" data-t="+30">+30 s</button>
-      <button class="btn-chico" data-t="fin">${listo ? 'Cerrar' : 'Saltar'}</button>
+      <button class="btn-chico" data-t="fin">Saltar</button>
     </div>`;
 }
 
@@ -59,6 +68,7 @@ export function iniciarDescanso([a, b], textoSiguiente = '') {
   siguiente = textoSiguiente;
   const el = $('#timer');
   el.hidden = false;
+  estructura(el);
   document.body.classList.add('con-timer');
   el.onclick = (e) => {
     const t = e.target.closest('[data-t]')?.dataset.t;

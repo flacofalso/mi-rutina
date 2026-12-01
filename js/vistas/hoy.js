@@ -1,11 +1,10 @@
-import { kv } from '../db.js';
-import { state, semanaActual, proximoDia, diasCompletadosSemana, esDiaEntreno, horarioComidas, menuDe, aMin, imagenDe } from '../data.js';
+import { state, leerBorrador, borradorConDatos, semanaActual, proximoDia, diasCompletadosSemana, esDiaEntreno, horarioComidas, menuDe, aMin, imagenDe } from '../data.js';
 import { esc, DIAS_SEMANA } from '../ui.js';
 
 export async function vistaHoy(el) {
   const hoy = new Date();
   const sem = semanaActual();
-  const borrador = await kv.get('borrador');
+  const borrador = await leerBorrador();
   const entrenaHoy = esDiaEntreno(hoy);
   const sig = proximoDia();
   const diaSig = sem?.dias.find((d) => d.numero === sig);
@@ -21,7 +20,7 @@ export async function vistaHoy(el) {
   }
 
   let bloqueEntreno;
-  if (borrador?.inicio) {
+  if (borradorConDatos(borrador)) {
     const total = borrador.ejercicios.reduce((a, e) => a + e.registros.length, 0);
     const listas = borrador.ejercicios.reduce((a, e) => a + e.registros.filter((r) => r.hecho).length, 0);
     bloqueEntreno = `
@@ -36,7 +35,7 @@ export async function vistaHoy(el) {
         <p class="sobre">Hoy entrenas · ${esc(state.config.horaEntreno)}</p>
         <h3>${esc(diaSig.nombre)} · ${esc(sem.nombre)}</h3>
         <ul class="lista-mini">
-          ${diaSig.ejercicios.map((e) => `<li>${imagenDe(e.nombre) ? `<img src="${imagenDe(e.nombre)}" alt="">` : '<span class="punto"></span>'}<span>${esc(e.nombre)}</span>${e.grabar.length ? '<span title="Hay series para grabar">🎥</span>' : ''}</li>`).join('')}
+          ${diaSig.ejercicios.map((e) => `<li>${imagenDe(e.nombre) ? `<img src="${esc(imagenDe(e.nombre))}" alt="">` : '<span class="punto"></span>'}<span>${esc(e.nombre)}</span>${e.grabar.length ? '<span title="Hay series para grabar">🎥</span>' : ''}</li>`).join('')}
         </ul>
         <a class="btn btn-primario btn-bloque" href="#/entrenar/${diaSig.numero}">Comenzar ${esc(diaSig.nombre)}</a>
       </div>`;

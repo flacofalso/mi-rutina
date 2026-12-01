@@ -17,13 +17,13 @@ export function textoResumen(s) {
 
   const videos = [];
   for (const e of s.ejercicios) {
-    const hechas = e.registros.map((r, i) => ({ ...r, i })).filter((r) => r.hecho || r.kg || r.reps);
+    const hechas = e.registros.map((r, i) => ({ ...r, i })).filter((r) => r.hecho || r.reps || r.rpe || (r.kg !== '' && r.kg != null && !r.kgSugerido));
     l.push(`*${e.nombre}* (${e.series}×${e.reps} · ${e.intensidad})`);
     if (!hechas.length) { l.push('   — no realizado'); continue; }
     for (const r of hechas) {
       const grabar = e.grabar?.includes(r.i + 1);
       if (grabar) videos.push(`${e.nombre} S${r.i + 1}`);
-      const kg = r.kg !== '' && r.kg != null ? `${fmtNum(r.kg)} kg` : 'sin carga';
+      const kg = r.kg === '' || r.kg == null ? 'sin carga' : typeof r.kg === 'number' ? `${fmtNum(r.kg)} kg` : String(r.kg);
       const reps = r.reps !== '' && r.reps != null ? ` × ${r.reps}` : '';
       const rpe = r.rpe ? ` · ${String(r.rpe).startsWith('@') || /rir/i.test(r.rpe) ? r.rpe : '@' + r.rpe}` : '';
       l.push(`   S${r.i + 1}: ${kg}${reps}${rpe}${grabar ? ' 🎥' : ''}`);

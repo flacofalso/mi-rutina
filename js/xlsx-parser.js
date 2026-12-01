@@ -22,10 +22,25 @@ function refToRC(ref) {
   return [Number(m[2]), c];
 }
 
+// JSZip se descarga solo al importar una planilla (no en cada apertura de la app).
+// El service worker lo deja en caché para poder importar también sin conexión.
+const JSZIP_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+let jszipPromesa = null;
+function cargarJSZip() {
+  if (globalThis.JSZip) return Promise.resolve(globalThis.JSZip);
+  jszipPromesa ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = JSZIP_URL;
+    s.onload = () => resolve(globalThis.JSZip);
+    s.onerror = () => { jszipPromesa = null; reject(new Error('No se pudo cargar el lector de Excel. Revisa tu conexión e inténtalo de nuevo.')); };
+    document.head.append(s);
+  });
+  return jszipPromesa;
+}
+
 export async function parseRutinaXlsx(data, deps = {}) {
-  const JSZipLib = deps.JSZip || globalThis.JSZip;
+  const JSZipLib = deps.JSZip || (await cargarJSZip());
   const DP = deps.DOMParser || globalThis.DOMParser;
-  if (!JSZipLib) throw new Error('No se pudo cargar el lector de Excel (JSZip). Revisa tu conexión e inténtalo de nuevo.');
 
   let zip;
   try { zip = await JSZipLib.loadAsync(data); } catch { throw new Error('El archivo no es un Excel .xlsx válido.'); }
@@ -100,11 +115,10 @@ function leerGrid(doc, sst, xfFill) {
     maxC = Math.max(maxC, col);
   }
   const merges = tags(doc, 'mergeCell').map((m) => {
-    const [a, b] = m.getAttribute('ref').split(':');
-    const [r1, c1] = refToRC(a);
-    const [r2, c2] = refToRC(b || a);
-    return { r1, c1, r2, c2 };
-  });
+    const [a, b] = (m.getAttribute('ref') || '').split(':');
+    const p1 = refToRC(a || ''), p2 = refToRC(b || a || '');
+    return p1 && p2 ? { r1: p1[0], c1: p1[1], r2: p2[0], c2: p2[1] } : null;
+  }).filter(Boolean);
   const get = (r, c) => cells.get(r + ',' + c) || { v: null, fill: null };
   // Valor considerando celdas combinadas; "origen" es la fila donde realmente está el valor.
   const valor = (r, c) => {

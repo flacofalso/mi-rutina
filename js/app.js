@@ -1,6 +1,6 @@
 import { pedirAlmacenamientoPersistente } from './db.js';
 import { cargarEstado, tieneRutina, importarPaquete, state, aMin } from './data.js';
-import { $, $$, cerrarHoja, cerrarSplashLuego } from './ui.js';
+import { $, $$, esc, cerrarHoja, cerrarSplashLuego } from './ui.js';
 import { vistaHoy } from './vistas/hoy.js';
 import { vistaEntrenar, salirEntrenar } from './vistas/entrenar.js';
 import { vistaComidas } from './vistas/comidas.js';
@@ -23,6 +23,7 @@ async function render() {
   if (!hash.startsWith('#/entrenar')) salirEntrenar();
   main.onclick = null;
   main.oninput = null;
+  main.onchange = null;
 
   const ruta = RUTAS.find(([re]) => re.test(hash));
   if (!ruta) { location.replace('#/hoy'); return; }
@@ -37,7 +38,7 @@ async function render() {
     await vista(main, re.exec(hash).groups || {});
   } catch (e) {
     console.error(e);
-    main.innerHTML = `<p class="vacio">Ocurrió un error: ${String(e.message || e)}</p>`;
+    main.innerHTML = `<p class="vacio">Ocurrió un error: ${esc(e.message || e)}</p>`;
   }
   if (!hash.startsWith('#/entrenar')) window.scrollTo(0, 0);
 }

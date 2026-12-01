@@ -2,7 +2,7 @@
 // Al publicar cambios, sube VERSION para que los teléfonos descarguen la nueva versión.
 // Una variante (por ejemplo /esmeralda/) define self.VARIANTE, self.BASE y self.EXTRA
 // y luego importa este archivo.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const VARIANTE = self.VARIANTE || 'base';
 const BASE = self.BASE || '';
 const PREFIJO = 'mi-rutina-' + VARIANTE + '-';
@@ -48,21 +48,25 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Red primero (para recibir actualizaciones) y caché si no hay conexión
-// o si la red tarda más de 4 s (señal débil en el gimnasio).
-const conTiempo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
-
+// Caché primero y actualización en segundo plano ("stale-while-revalidate"):
+// la app abre al instante aunque no haya señal en el gimnasio, y lo nuevo que se
+// publique queda listo para la siguiente vez que se abra.
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    conTiempo(fetch(e.request), 4000)
-      .then((r) => {
-        if (r.ok && (r.type === 'basic' || r.type === 'cors')) {
-          const copia = r.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copia));
-        }
-        return r;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))),
-  );
+  const req = e.request;
+  if (req.method !== 'GET' || !req.url.startsWith('http')) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const guardado = (await cache.match(req, { ignoreSearch: true }))
+      || (req.mode === 'navigate' ? await cache.match('./') || await cache.match('index.html') : null)
+      || (await caches.match(req, { ignoreSearch: true }));
+    const red = fetch(req).then((r) => {
+      if (r.ok && (r.type === 'basic' || r.type === 'cors')) cache.put(req, r.clone());
+      return r;
+    });
+    if (guardado) {
+      e.waitUntil(red.catch(() => {}));
+      return guardado;
+    }
+    return red;
+  })());
 });

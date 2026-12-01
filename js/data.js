@@ -117,13 +117,87 @@ export async function importarRespaldo(obj) {
   if (obj?.tipo !== 'respaldo-rutina') throw new Error('Este archivo no es un respaldo de la app.');
   for (const [k, v] of Object.entries(obj.kv || {})) await kv.set(k, v);
   for (const s of obj.sesiones || []) await sesionesDB.put(s);
+  try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* el respaldo manda */ }
   await cargarEstado();
 }
 
 export async function borrarTodo() {
+  try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* */ }
   await kv.clear();
   await sesionesDB.clear();
   await cargarEstado();
+}
+
+// ---------- Sesión en curso (borrador) ----------
+// Se guarda en dos lugares en cada cambio:
+//  - localStorage: escritura síncrona, sobrevive aunque iOS cierre la app al instante
+//    (por ejemplo, al cambiar a la cámara para grabar una serie);
+//  - IndexedDB: almacenamiento principal (también entra en los respaldos).
+// Al leer se usa la copia más reciente.
+const CLAVE_BORRADOR = 'borrador-' + (globalThis.APP?.id || 'base');
+
+export function guardarBorradorSync(b) {
+  if (!b) return;
+  b.actualizado = Date.now();
+  try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify(b)); } catch { /* sin espacio o modo privado */ }
+}
+
+export function guardarBorrador(b) {
+  guardarBorradorSync(b);
+  return kv.set('borrador', b);
+}
+
+export async function leerBorrador() {
+  const idb = await kv.get('borrador');
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || 'null'); } catch { /* */ }
+  if (local && (!idb || (local.actualizado || 0) > (idb.actualizado || 0))) {
+    await kv.set('borrador', local);
+    return local;
+  }
+  return idb || null;
+}
+
+export async function borrarBorrador() {
+  try { localStorage.removeItem(CLAVE_BORRADOR); } catch { /* */ }
+  await kv.del('borrador');
+}
+
+// ¿El usuario ya registró algo? (las cargas sugeridas precargadas no cuentan)
+export function borradorConDatos(b) {
+  return !!b && b.ejercicios.some((e) => e.nota || e.registros.some((r) =>
+    r.hecho || r.reps || r.rpe || (r.kg !== '' && r.kg != null && !r.kgSugerido)));
+}
+
+// Kilos: número si es solo un número ("22,5"), si no se conserva el texto ("18 + 2 placas").
+export function normalizarKg(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  return /^\d+(?:[.,]\d+)?$/.test(s) ? Number(s.replace(',', '.')) : s;
+}
+export const kgEsNumero = (k) => typeof k === 'number' && Number.isFinite(k);
+export const kgTexto = (k) => (kgEsNumero(k) ? String(k).replace('.', ',') + ' kg' : String(k ?? ''));
+
+// Carga sugerida por serie: "60" => todas 60; "50-55-60" con 3 series => una por serie.
+export function cargaPorSerie(carga, n) {
+  const s = String(carga ?? '').trim();
+  if (!s) return Array(n).fill('');
+  const partes = s.split(/\s*[-/]\s*/);
+  if (partes.length === n && partes.every((p) => /^\d+(?:[.,]\d+)?$/.test(p))) return partes.map(normalizarKg);
+  return Array(n).fill(normalizarKg(s));
+}
+
+// Precarga la carga sugerida en las series pendientes que estén vacías (una sola vez por borrador).
+export function aplicarCargasSugeridas(b) {
+  if (!b || b.cargasAplicadas) return false;
+  for (const e of b.ejercicios) {
+    const cargas = cargaPorSerie(e.carga, e.registros.length);
+    e.registros.forEach((r, j) => {
+      if (!r.hecho && (r.kg === '' || r.kg == null) && cargas[j] !== '') { r.kg = cargas[j]; r.kgSugerido = true; }
+    });
+  }
+  b.cargasAplicadas = true;
+  return true;
 }
 
 // ---------- Sesiones ----------

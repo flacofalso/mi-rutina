@@ -191,6 +191,11 @@ details.tarjeta[open] summary { margin-bottom: 8px; }
   width: 44px; height: 42px; border-radius: 10px; border: 1px solid var(--borde);
   background: var(--superficie-2); color: var(--texto-2); font-size: 1.15rem; font-weight: 800;
 }
+/* Carga sugerida precargada: se distingue hasta que la editas o marcas la serie */
+.s-in.sugerido { color: var(--acento); border-style: dashed; border-color: var(--acento); }
+/* Cargas en texto ("18 + 2 placas"): columna de kilos más ancha y letra más chica */
+.series.kg-texto .serie { grid-template-columns: 32px minmax(40px, .8fr) 98px 44px 44px 42px; gap: 5px; }
+.series.kg-texto .s-in[data-f="kg"] { font-size: .8rem; letter-spacing: -.01em; }
 .serie.grabar { background: var(--rec-suave); }
 .serie.hecha .s-check { background: var(--ok); border-color: var(--ok); color: #fff; }
 .serie.hecha .s-in { background: var(--ok-suave); border-color: transparent; }
