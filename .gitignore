@@ -11,3 +11,4 @@ respaldo-rutina-*.json
 Thumbs.db
 .vscode/
 __pycache__/
+*.pdf

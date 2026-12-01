@@ -63,10 +63,13 @@ export async function parseRutinaXlsx(data, deps = {}) {
     sst.push(tags(si, 't').filter((t) => t.parentNode?.localName !== 'rPh').map((t) => t.textContent).join(''));
   }
 
-  // Estilos: índice de estilo -> color de relleno (RRGGBB)
+  // Estilos: índice de estilo -> color de relleno (RRGGBB) y formato numérico
   const xfFill = [];
+  const xfFmt = [];
   const st = await leer('xl/styles.xml');
   if (st) {
+    const formatos = {};
+    for (const nf of tags(st, 'numFmt')) formatos[nf.getAttribute('numFmtId')] = nf.getAttribute('formatCode') || '';
     const fills = hijos(tags(st, 'fills')[0]).map((f) => {
       const pf = tags(f, 'patternFill')[0];
       const tipo = pf?.getAttribute('patternType');
@@ -74,7 +77,11 @@ export async function parseRutinaXlsx(data, deps = {}) {
       const rgb = tags(pf, 'fgColor')[0]?.getAttribute('rgb');
       return rgb ? rgb.slice(-6).toUpperCase() : null;
     });
-    for (const xf of hijos(tags(st, 'cellXfs')[0])) xfFill.push(fills[Number(xf.getAttribute('fillId') || 0)] ?? null);
+    for (const xf of hijos(tags(st, 'cellXfs')[0])) {
+      xfFill.push(fills[Number(xf.getAttribute('fillId') || 0)] ?? null);
+      const id = Number(xf.getAttribute('numFmtId') || 0);
+      xfFmt.push(formatos[id] ?? (FECHAS_INTEGRADAS.has(id) ? 'd-m-yyyy' : null));
+    }
   }
 
   const semanas = [];
@@ -87,7 +94,7 @@ export async function parseRutinaXlsx(data, deps = {}) {
     const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
     const doc = await leer(path);
     if (!doc) continue;
-    const semana = extraerSemana(nombreHoja, leerGrid(doc, sst, xfFill));
+    const semana = extraerSemana(nombreHoja, leerGrid(doc, sst, xfFill, xfFmt));
     if (semana) semanas.push(semana);
   }
   if (!semanas.length) {
@@ -96,7 +103,7 @@ export async function parseRutinaXlsx(data, deps = {}) {
   return semanas;
 }
 
-function leerGrid(doc, sst, xfFill) {
+function leerGrid(doc, sst, xfFill, xfFmt = []) {
   const cells = new Map();
   let maxR = 0, maxC = 0;
   for (const c of tags(doc, 'c')) {
@@ -110,7 +117,8 @@ function leerGrid(doc, sst, xfFill) {
     else if (t === 'inlineStr') v = tags(c, 't').map((x) => x.textContent).join('');
     else if (vEl) v = t === 'str' || t === 'e' ? vEl.textContent : t === 'b' ? vEl.textContent === '1' : Number(vEl.textContent);
     if (typeof v === 'string' && v.trim() === '') v = null;
-    cells.set(r + ',' + col, { v, fill: xfFill[Number(c.getAttribute('s') || 0)] ?? null });
+    const s = Number(c.getAttribute('s') || 0);
+    cells.set(r + ',' + col, { v, fill: xfFill[s] ?? null, fmt: xfFmt[s] ?? null });
     maxR = Math.max(maxR, r);
     maxC = Math.max(maxC, col);
   }
@@ -119,7 +127,7 @@ function leerGrid(doc, sst, xfFill) {
     const p1 = refToRC(a || ''), p2 = refToRC(b || a || '');
     return p1 && p2 ? { r1: p1[0], c1: p1[1], r2: p2[0], c2: p2[1] } : null;
   }).filter(Boolean);
-  const get = (r, c) => cells.get(r + ',' + c) || { v: null, fill: null };
+  const get = (r, c) => cells.get(r + ',' + c) || { v: null, fill: null, fmt: null };
   // Valor considerando celdas combinadas; "origen" es la fila donde realmente está el valor.
   const valor = (r, c) => {
     const x = get(r, c);
@@ -147,14 +155,33 @@ function clasificarColor(hex) {
   return null;
 }
 
-// Excel convierte "8-12" en la fecha 8-dic. Se recupera como "día-mes".
-function formatearReps(v) {
+// Formatos de fecha integrados de Excel (sin código propio en styles.xml)
+const FECHAS_INTEGRADAS = new Set([14, 15, 16, 17, 22, 27, 30, 36, 50, 57]);
+
+// Quita textos entre comillas y [colores/locales], y desescapa "\." => "."
+const limpiarFormato = (fmt) => String(fmt || '').replace(/"[^"]*"|\[[^\]]*\]/g, '').replace(/\\(.)/g, '$1').toLowerCase();
+const esFormatoFecha = (fmt) => !!fmt && /[dmy]/.test(limpiarFormato(fmt)) && !/^[#0.,%\s]*$/.test(limpiarFormato(fmt));
+
+// La planilla convierte textos como "8-12" (repeticiones) o "12.5" (kilos, con coma decimal
+// configurada) en fechas: 8-dic, 12-may. Se reconstruye el texto tal como se ve en la celda,
+// respetando el orden día/mes y el separador de su formato ("d-m", "d.m", "m/d"...).
+function fechaComoTexto(serial, fmt, sepDefecto) {
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 864e5);
+  const dia = d.getUTCDate(), mes = d.getUTCMonth() + 1;
+  const f = limpiarFormato(fmt);
+  const iD = f.search(/d/), iM = f.search(/m/);
+  if (iD < 0 || iM < 0) return `${dia}${sepDefecto}${mes}`;
+  const entre = f.slice(Math.min(iD, iM), Math.max(iD, iM)).match(/[^dm]/);
+  const sep = entre ? entre[0] : sepDefecto;
+  return iD < iM ? `${dia}${sep}${mes}` : `${mes}${sep}${dia}`;
+}
+
+// Valor de celda como texto. "sepDefecto" se usa si la celda es una fecha sin formato conocido.
+function textoCelda(celda, { sepDefecto = '-', umbralFecha = 100 } = {}) {
+  const v = celda?.v;
   if (v == null) return '';
   if (typeof v === 'number') {
-    if (v >= 100) {
-      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5);
-      return `${d.getUTCDate()}-${d.getUTCMonth() + 1}`;
-    }
+    if (esFormatoFecha(celda.fmt) || v >= umbralFecha) return fechaComoTexto(v, esFormatoFecha(celda.fmt) ? celda.fmt : null, sepDefecto);
     return String(Math.round(v * 100) / 100);
   }
   return String(v).trim();
@@ -235,17 +262,20 @@ function extraerSemana(nombreHoja, g) {
     const n = parseInt(seriesTxt, 10) || estados.filter((e) => e !== 'na').length || 3;
     const rir = cols.rir ? String(g.get(r, cols.rir).v ?? '').trim() : '';
     const desc = cols.descanso ? String(g.valor(r, cols.descanso).v ?? '').trim() : '';
-    const carga = cols.carga ? g.get(r, cols.carga).v : null;
+    // Kilos: una carga real nunca supera ~1000 kg; un número mayor es una fecha mal convertida.
+    const carga = cols.carga ? textoCelda(g.get(r, cols.carga), { sepDefecto: '.', umbralFecha: 1000 }) : '';
+    const cargasSerie = kilos.slice(0, n).map((k) => textoCelda(g.get(r, k), { sepDefecto: '.', umbralFecha: 1000 }));
 
     const ej = {
       nombre,
       series: n,
       seriesTexto: seriesTxt,
-      reps: formatearReps(cols.reps ? g.get(r, cols.reps).v : null),
+      reps: cols.reps ? textoCelda(g.get(r, cols.reps)) : '',
       intensidad: rir,
       descanso: desc,
       descansoSeg: parseDescanso(desc),
-      carga: carga == null ? '' : String(carga).trim(),
+      carga,
+      cargasSerie: cargasSerie.some(Boolean) ? cargasSerie : null,
       grabar: estados.map((e, i) => (e === 'grabar' ? i + 1 : 0)).filter((i) => i && i <= n),
       objetivos: objetivosPorSerie(rir, n),
       color: g.get(r, exCol).fill,

@@ -187,11 +187,39 @@ export function cargaPorSerie(carga, n) {
   return Array(n).fill(normalizarKg(s));
 }
 
+// Carga sugerida de cada serie: la columna "Kilos" de la serie si viene, si no la "Carga Sugerida".
+export function cargasDe(e, n) {
+  if (e.cargasSerie?.some(Boolean)) {
+    const base = cargaPorSerie(e.carga, n);
+    return Array.from({ length: n }, (_, j) => (e.cargasSerie[j] ? normalizarKg(e.cargasSerie[j]) : base[j]));
+  }
+  return cargaPorSerie(e.carga, n);
+}
+
+// Si la planilla se reimportó (por ejemplo, con una carga corregida), actualiza la sesión
+// abierta: cambia la carga mostrada y las precargas que el usuario no tocó.
+export function sincronizarCargas(b, sem) {
+  if (!b || !sem || b.semana !== sem.nombre) return false;
+  const dia = sem.dias.find((d) => d.numero === b.dia);
+  if (!dia) return false;
+  let cambio = false;
+  for (const e of b.ejercicios) {
+    const nuevo = dia.ejercicios.find((x) => norm(x.nombre) === norm(e.nombre));
+    if (!nuevo || (nuevo.carga === e.carga && JSON.stringify(nuevo.cargasSerie || null) === JSON.stringify(e.cargasSerie || null))) continue;
+    e.carga = nuevo.carga;
+    e.cargasSerie = nuevo.cargasSerie || null;
+    const cargas = cargasDe(e, e.registros.length);
+    e.registros.forEach((r, j) => { if (r.kgSugerido && !r.hecho) r.kg = cargas[j]; });
+    cambio = true;
+  }
+  return cambio;
+}
+
 // Precarga la carga sugerida en las series pendientes que estén vacías (una sola vez por borrador).
 export function aplicarCargasSugeridas(b) {
   if (!b || b.cargasAplicadas) return false;
   for (const e of b.ejercicios) {
-    const cargas = cargaPorSerie(e.carga, e.registros.length);
+    const cargas = cargasDe(e, e.registros.length);
     e.registros.forEach((r, j) => {
       if (!r.hecho && (r.kg === '' || r.kg == null) && cargas[j] !== '') { r.kg = cargas[j]; r.kgSugerido = true; }
     });

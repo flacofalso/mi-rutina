@@ -1,7 +1,7 @@
 import {
   state, semanaActual, proximoDia, diasCompletadosSemana, registroAnterior, imagenDe, guardarImagen,
   explicarIntensidad, notasTecnicas, guardarSesion, guardarBorrador, guardarBorradorSync, leerBorrador,
-  borrarBorrador, borradorConDatos, aplicarCargasSugeridas, normalizarKg, kgEsNumero,
+  borrarBorrador, borradorConDatos, aplicarCargasSugeridas, sincronizarCargas, normalizarKg, kgEsNumero,
 } from '../data.js';
 import { $, esc, toast, abrirHoja, cerrarHoja, fmtFecha, fmtNum, aNum, elegirArchivo, reducirImagen, mostrarFrase } from '../ui.js';
 import { iniciarDescanso, detenerDescanso } from '../timer.js';
@@ -36,7 +36,7 @@ function nuevoBorrador(sem, d) {
     inicio: null,
     ejercicios: d.ejercicios.map((e) => ({
       nombre: e.nombre, series: e.series, reps: e.reps, intensidad: e.intensidad, objetivos: e.objetivos,
-      descanso: e.descanso, descansoSeg: e.descansoSeg, carga: e.carga, grabar: e.grabar, biserie: e.biserie, color: e.color,
+      descanso: e.descanso, descansoSeg: e.descansoSeg, carga: e.carga, cargasSerie: e.cargasSerie || null, grabar: e.grabar, biserie: e.biserie, color: e.color,
       registros: Array.from({ length: e.series }, () => ({ kg: '', reps: '', rpe: '', hecho: false })),
       nota: '',
     })),
@@ -44,6 +44,15 @@ function nuevoBorrador(sem, d) {
   aplicarCargasSugeridas(b);
   return b;
 }
+
+// Objetivo de intensidad sin prefijo: "@8" => "8", "RIR 2-1" => "2-1", "RIR 0-fallo" => "0"
+const esRIR = (t) => /rir/i.test(String(t || ''));
+const objetivoCorto = (t) => {
+  const s = String(t || '').trim();
+  if (s.startsWith('@')) return s.slice(1);
+  if (esRIR(s)) return s.replace(/^rir\s*/i, '').replace(/\s*-?\s*fallo/i, '').trim() || '0';
+  return s;
+};
 
 const textoKg = (k) => (kgEsNumero(k) ? fmtNum(k) : String(k ?? ''));
 
@@ -72,6 +81,7 @@ export async function vistaEntrenar(el, params) {
     b = nuevoBorrador(sem, d);
   } else {
     aplicarCargasSugeridas(b); // sesiones abiertas antes de esta versión
+    sincronizarCargas(b, sem); // planilla reimportada con cargas corregidas
   }
   await guardarBorrador(b);
 
@@ -138,14 +148,14 @@ export async function vistaEntrenar(el, params) {
             <span class="chip">${esc(e.reps)} reps</span>
             <button class="chip chip-info" data-info="${i}">${esc(e.intensidad)} ⓘ</button>
             <span class="chip">⏱ ${esc(e.descanso)}</span>
-            ${e.carga ? `<span class="chip chip-carga">🎯 ${esc(e.carga)}${/^[\d.,\s/-]+$/.test(e.carga) ? ' kg' : ''}</span>` : ''}
+            ${e.carga ? `<span class="chip chip-carga">🎯 ${esc(e.carga.replace(/(\d)\.(\d)/g, '$1,$2'))}${/^[\d.,\s/-]+$/.test(e.carga) ? ' kg' : ''}</span>` : ''}
           </div>
         </div>
       </div>
       ${tecnicas.map((t) => `<p class="nota-tec">${esc(t)}</p>`).join('')}
       ${prev ? `<p class="anterior">Última vez (${fmtFecha(prev.fecha, { day: 'numeric', month: 'short' })}): ${prev.registros.filter((r) => r.hecho).map((r) => `${esc(textoKg(r.kg)) || '–'}×${esc(r.reps) || '–'}`).join(' · ')}</p>` : ''}
       <div class="series${e.registros.some((r) => r.kg !== '' && r.kg != null && !kgEsNumero(r.kg)) || (e.carga && !/^[\d.,\s/-]+$/.test(e.carga)) ? ' kg-texto' : ''}">
-        <div class="serie serie-cab"><span>Serie</span><span>Objetivo</span><span>Kg</span><span>Reps</span><span>RPE</span><span></span></div>
+        <div class="serie serie-cab"><span>Serie</span><span>Objetivo</span><span>Kg</span><span>Reps</span><span>${esRIR(e.intensidad) ? 'RIR' : 'RPE'}</span><span></span></div>
         ${e.registros.map((r, j) => filaSerie(e, i, r, j, prev)).join('')}
       </div>
       <button class="btn-texto nota-btn" data-nota="${i}">📝 ${e.nota ? esc(e.nota) : 'Agregar nota'}</button>
@@ -163,7 +173,7 @@ export async function vistaEntrenar(el, params) {
         <span class="s-obj">${esc(e.reps)}<small>${esc(objCorto)}</small></span>
         <input class="s-in${r.kgSugerido && !r.hecho ? ' sugerido' : ''}" data-f="kg" inputmode="${e.carga && !/^[\d.,\s/-]+$/.test(e.carga) ? 'text' : 'decimal'}" enterkeyhint="next" aria-label="Kilos serie ${j + 1}${r.kgSugerido ? ' (carga sugerida)' : ''}" placeholder="${esc(prevKg !== '' && prevKg != null ? textoKg(prevKg) : 'kg')}" value="${esc(textoKg(r.kg))}">
         <input class="s-in" data-f="reps" inputmode="numeric" enterkeyhint="next" aria-label="Repeticiones serie ${j + 1}" placeholder="${esc(e.reps)}" value="${esc(r.reps)}">
-        <input class="s-in" data-f="rpe" inputmode="decimal" enterkeyhint="done" aria-label="RPE o RIR serie ${j + 1}" placeholder="${esc(obj.startsWith('@') ? obj.slice(1) : 'RIR')}" value="${esc(r.rpe)}">
+        <input class="s-in" data-f="rpe" inputmode="decimal" enterkeyhint="done" aria-label="${esRIR(obj) ? 'RIR' : 'RPE'} serie ${j + 1}, objetivo ${esc(objetivoCorto(obj))}" placeholder="${esc(objetivoCorto(obj))}" value="${esc(r.rpe)}">
         <button class="s-check" aria-label="Marcar serie ${j + 1} como hecha" aria-pressed="${r.hecho}">✓</button>
       </div>
       ${grabar && !r.hecho ? `<p class="aviso-rec">🎥 Graba esta serie para tu entrenador</p>` : ''}`;

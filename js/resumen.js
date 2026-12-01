@@ -7,11 +7,12 @@ export const SENSACIONES = ['', 'Muy mal', 'Mal', 'Normal', 'Bien', 'Excelente']
 // Una serie con datos reales (las cargas sugeridas sin tocar no cuentan).
 const conDatos = (r) => r.hecho || r.reps || r.rpe || (r.kg !== '' && r.kg != null && !r.kgSugerido);
 
-// "S3: 23 kg × 15 · @0 🎥"
-export function lineaSerie(r, n, grabar = false) {
+// "S3: 23 kg × 15 · RIR 0 🎥"  (o "· @8" en ejercicios con RPE)
+export function lineaSerie(r, n, grabar = false, intensidad = '') {
   const kg = r.kg === '' || r.kg == null ? 'sin carga' : typeof r.kg === 'number' ? `${fmtNum(r.kg)} kg` : String(r.kg);
   const reps = r.reps !== '' && r.reps != null ? ` × ${r.reps}` : '';
-  const rpe = r.rpe ? ` · ${String(r.rpe).startsWith('@') || /rir/i.test(r.rpe) ? r.rpe : '@' + r.rpe}` : '';
+  const v = String(r.rpe ?? '').trim();
+  const rpe = !v ? '' : ` · ${v.startsWith('@') || /rir/i.test(v) ? v : /rir/i.test(intensidad) ? 'RIR ' + v : '@' + v}`;
   return `S${n}: ${kg}${reps}${rpe}${grabar ? ' 🎥' : ''}`;
 }
 
@@ -22,7 +23,7 @@ export function textosVideos(s) {
   return s.ejercicios.flatMap((e) => (e.grabar || [])
     .filter((n) => e.registros[n - 1] && conDatos(e.registros[n - 1]))
     .map((n) => ({ ejercicio: e.nombre, serie: n, texto: `${e.nombre}
-${lineaSerie(e.registros[n - 1], n, true)}` })));
+${lineaSerie(e.registros[n - 1], n, true, e.intensidad)}` })));
 }
 
 export function textoResumen(s) {
@@ -44,7 +45,7 @@ export function textoResumen(s) {
     for (const r of hechas) {
       const grabar = e.grabar?.includes(r.i + 1);
       if (grabar) videos.push(`${e.nombre} S${r.i + 1}`);
-      l.push(`   ${lineaSerie(r, r.i + 1, grabar)}`);
+      l.push(`   ${lineaSerie(r, r.i + 1, grabar, e.intensidad)}`);
     }
     if (e.nota?.trim()) l.push(`   📝 ${e.nota.trim()}`);
   }
