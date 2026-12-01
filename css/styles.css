@@ -278,6 +278,15 @@ details.tarjeta[open] summary { margin-bottom: 8px; }
 .fila-sesion small { display: block; color: var(--texto-2); font-size: .82rem; text-transform: none; }
 .resumen { white-space: pre-wrap; word-break: break-word; background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px; font: .88rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .aviso-videos { background: var(--rec-suave); border-color: transparent; }
+.para-entrenador { margin-top: 8px; }
+.para-entrenador > .ayuda { margin: 0 0 12px; }
+.video-envio { border-left: 4px solid var(--rec); }
+.video-envio.enviado { border-left-color: var(--ok); }
+.resumen.corto { margin: 0 0 10px; padding: 0; border: 0; background: none; font: 600 1rem/1.45 var(--fuente); }
+.archivo-elegido { margin: 0 0 10px; font-size: .85rem; color: var(--texto-2); word-break: break-all; }
+.resumen-completo summary { font-weight: 600; cursor: pointer; }
+.resumen-completo[open] summary { margin-bottom: 10px; }
+.resumen-completo .resumen { margin: 0 0 10px; }
 .aviso-videos ul { margin: 6px 0 0; padding-left: 20px; }
 .tabla { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .88rem; }
 .tabla th { text-align: left; color: var(--texto-2); font-size: .75rem; text-transform: uppercase; padding: 6px 4px; border-bottom: 1px solid var(--borde); }

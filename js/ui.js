@@ -116,6 +116,24 @@ export async function compartirTexto(texto) {
   return 'whatsapp';
 }
 
+// ¿El navegador puede compartir archivos (video) junto con texto? (iPhone/Android: sí)
+export function puedeCompartirArchivos() {
+  try { return !!navigator.canShare?.({ files: [new File([''], 'v.mp4', { type: 'video/mp4' })] }); } catch { return false; }
+}
+
+// Comparte un video con su texto. Debe llamarse directo desde un toque (sin esperas antes),
+// porque iOS exige que "compartir" ocurra durante la acción del usuario.
+export async function compartirVideo(texto, archivo) {
+  try {
+    await navigator.share({ files: [archivo], text: texto });
+    return 'compartido';
+  } catch (e) {
+    if (e.name === 'AbortError') return 'cancelado';
+    await copiarTexto(texto);
+    return 'error';
+  }
+}
+
 export async function copiarTexto(texto) {
   try { await navigator.clipboard.writeText(texto); return true; } catch { return false; }
 }

@@ -1,0 +1,5 @@
+Cormorant Garamond — Copyright The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant)
+Manrope — Copyright The Manrope Project Authors (https://github.com/sharanda/manrope)
+
+Ambas tipografías se distribuyen bajo la SIL Open Font License, versión 1.1:
+https://openfontlicense.org/open-font-license-official-text/
