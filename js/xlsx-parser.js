@@ -165,7 +165,7 @@ const esFormatoFecha = (fmt) => !!fmt && /[dmy]/.test(limpiarFormato(fmt)) && !/
 // La planilla convierte textos como "8-12" (repeticiones) o "12.5" (kilos, con coma decimal
 // configurada) en fechas: 8-dic, 12-may. Se reconstruye el texto tal como se ve en la celda,
 // respetando el orden día/mes y el separador de su formato ("d-m", "d.m", "m/d"...).
-function fechaComoTexto(serial, fmt, sepDefecto) {
+export function fechaComoTexto(serial, fmt, sepDefecto) {
   const d = new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 864e5);
   const dia = d.getUTCDate(), mes = d.getUTCMonth() + 1;
   const f = limpiarFormato(fmt);

@@ -1,6 +1,6 @@
 // Estado de la app y lógica de dominio (rutina, imágenes, horarios, historial).
 import { kv, sesionesDB } from './db.js';
-import { parseRutinaXlsx, norm } from './xlsx-parser.js';
+import { parseRutinaXlsx, norm, fechaComoTexto } from './xlsx-parser.js';
 
 export { norm };
 
@@ -30,6 +30,26 @@ export async function cargarEstado() {
   state.nutricion = nutricion || null;
   state.config = { ...CONFIG_DEFECTO, ...(config || {}) };
   state.sesiones = (sesiones || []).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  if (repararCargasGuardadas(state.semanas)) await kv.set('semanas', state.semanas);
+}
+
+// Semanas importadas con versiones anteriores del lector: una carga como "12.5" que la
+// planilla convirtió en fecha quedó guardada como "46154". Una carga real nunca llega a
+// 1000 kg, así que cualquier número así se recupera como el texto de la fecha ("12.5").
+const esCargaFecha = (v) => /^\d{4,6}$/.test(String(v ?? '').trim()) && Number(v) >= 1000;
+export function repararCargasGuardadas(semanas) {
+  let cambio = false;
+  for (const sem of Object.values(semanas || {})) {
+    for (const d of sem.dias || []) {
+      for (const e of d.ejercicios || []) {
+        if (esCargaFecha(e.carga)) { e.carga = fechaComoTexto(Number(e.carga), null, '.'); cambio = true; }
+        if (e.cargasSerie) {
+          e.cargasSerie = e.cargasSerie.map((c) => (esCargaFecha(c) ? (cambio = true, fechaComoTexto(Number(c), null, '.')) : c));
+        }
+      }
+    }
+  }
+  return cambio;
 }
 
 export const tieneRutina = () => Object.keys(state.semanas).length > 0;
